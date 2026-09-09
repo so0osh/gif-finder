@@ -9,6 +9,9 @@ import json
 import os
 import re
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 API_ROOT = "https://api.giphy.com/v1/gifs/search"
@@ -131,3 +134,76 @@ def resolve_count(flag: int | None, config: dict, output: str) -> int:
     if not isinstance(chosen, int):
         chosen = MODE_COUNTS.get(output, MODE_COUNTS["table"])
     return max(1, min(MAX_COUNT, chosen))
+
+
+HTTP_TIMEOUT = 10
+
+
+class GiphyError(Exception):
+    """A GIPHY call failed. `code` is the process exit code to use."""
+
+    def __init__(self, message: str, code: int):
+        super().__init__(message)
+        self.code = code
+
+
+def get_json(params: dict) -> dict:
+    """GET the GIPHY search endpoint. The only network call in this file.
+
+    Tests replace this function wholesale, which is why nothing else here
+    touches urllib.
+    """
+    url = f"{API_ROOT}?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise GiphyError(
+                "GIPHY rate limit reached. Beta keys allow about 100 calls/hour "
+                "and 1000/day.",
+                3,
+            ) from exc
+        detail = exc.read(200).decode("utf-8", "replace").strip()
+        raise GiphyError(f"GIPHY returned HTTP {exc.code}: {detail}", 4) from exc
+    except urllib.error.URLError as exc:
+        raise GiphyError(f"Could not reach GIPHY: {exc.reason}", 4) from exc
+    except json.JSONDecodeError as exc:
+        raise GiphyError(f"GIPHY returned a non-JSON body: {exc}", 4) from exc
+
+
+def search(query: str, rating: str, limit: int, key: str) -> list:
+    """One GIPHY search. Returns the `data` list, possibly empty."""
+    payload = get_json(
+        {"api_key": key, "q": query, "limit": limit, "rating": rating, "lang": "en"}
+    )
+    data = payload.get("data")
+    return data if isinstance(data, list) else []
+
+
+def rendition(gif: dict, *names: str) -> str:
+    """First available rendition URL among `names`, else an empty string."""
+    images = gif.get("images") or {}
+    for name in names:
+        url = (images.get(name) or {}).get("url")
+        if url:
+            return url
+    return ""
+
+
+def base_row(gif: dict, candidate: dict) -> dict:
+    """The fields the prompt needs, independent of verification outcome."""
+    gif_id = gif.get("id", "")
+    fallback = f"https://media.giphy.com/media/{gif_id}/giphy.gif"
+    direct = rendition(gif, "original", "downsized_large") or fallback
+    return {
+        "id": gif_id,
+        "title": gif.get("title", ""),
+        "page_url": gif.get("url", f"https://giphy.com/gifs/{gif_id}"),
+        "direct_url": direct,
+        "preview_url": rendition(
+            gif, "preview_gif", "fixed_width_small", "downsized_small"
+        )
+        or direct,
+        "found_by": candidate["found_by"],
+    }

@@ -212,6 +212,86 @@ def test_resolve_count_clamps_to_sane_range():
     assert gf.resolve_count(999, {}, "table") == 10
 
 
+def stub_api(payloads):
+    """Replace gf.get_json with one that pops canned payloads.
+
+    Returns (restore, calls). `calls` accumulates the params of each call.
+    """
+    calls = []
+    queue = list(payloads)
+
+    def fake(params):
+        calls.append(params)
+        return queue.pop(0) if queue else {"data": []}
+
+    original = gf.get_json
+    gf.get_json = fake
+    return (lambda: setattr(gf, "get_json", original)), calls
+
+
+@check
+def test_search_passes_expected_params_and_returns_data():
+    restore, calls = stub_api([{"data": [{"id": "a"}]}])
+    try:
+        assert gf.search("eye roll", "g", 10, "KEY") == [{"id": "a"}]
+    finally:
+        restore()
+    assert calls[0]["q"] == "eye roll"
+    assert calls[0]["rating"] == "g"
+    assert calls[0]["limit"] == 10
+    assert calls[0]["api_key"] == "KEY"
+
+
+@check
+def test_search_tolerates_a_response_without_data():
+    restore, _ = stub_api([{}])
+    try:
+        assert gf.search("q", "g", 10, "KEY") == []
+    finally:
+        restore()
+
+
+@check
+def test_giphy_error_carries_an_exit_code():
+    err = gf.GiphyError("boom", 3)
+    assert err.code == 3
+    assert "boom" in str(err)
+
+
+@check
+def test_rendition_picks_the_first_available():
+    gif = {"images": {"preview_gif": {"url": "small.gif"},
+                      "original": {"url": "big.gif"}}}
+    assert gf.rendition(gif, "preview_gif", "original") == "small.gif"
+    assert gf.rendition(gif, "missing", "original") == "big.gif"
+    assert gf.rendition({}, "original") == ""
+
+
+@check
+def test_base_row_extracts_the_fields_the_prompt_needs():
+    gif = {
+        "id": "abc123",
+        "title": "Awkward Turtle GIF by Someone",
+        "url": "https://giphy.com/gifs/awkward-turtle-abc123",
+        "images": {"original": {"url": "https://media.giphy.com/o.gif"},
+                   "preview_gif": {"url": "https://media.giphy.com/p.gif"}},
+    }
+    row = gf.base_row(gif, {"found_by": "awkward", "found_rank": 2})
+    assert row["id"] == "abc123"
+    assert row["title"] == "Awkward Turtle GIF by Someone"
+    assert row["page_url"] == "https://giphy.com/gifs/awkward-turtle-abc123"
+    assert row["direct_url"] == "https://media.giphy.com/o.gif"
+    assert row["preview_url"] == "https://media.giphy.com/p.gif"
+    assert row["found_by"] == "awkward"
+
+
+@check
+def test_base_row_synthesizes_a_direct_url_when_renditions_are_missing():
+    row = gf.base_row({"id": "xyz"}, {"found_by": "q", "found_rank": 1})
+    assert row["direct_url"] == "https://media.giphy.com/media/xyz/giphy.gif"
+    assert row["preview_url"] == row["direct_url"]
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]
