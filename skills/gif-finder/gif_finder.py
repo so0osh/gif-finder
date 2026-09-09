@@ -351,9 +351,13 @@ _PREVIEW_SCRIPT = """
       return;
     }
     // There is no clipboard format that carries an animated GIF into another
-    // application, so this copies a still PNG frame instead: fetch the GIF,
-    // decode its first frame, redraw it to a canvas, and copy that as a PNG
-    // — the one image format every app's paste handler understands.
+    // application - not even the browser's own right-click "Copy image" gets
+    // one, since the OS clipboard has no multi-frame image format. This
+    // copies two representations instead, so the receiving app picks
+    // whichever it understands: a still PNG frame (every app's image paste
+    // handler reads this), and the GIF's own URL as plain text (an app that
+    // unfurls pasted links - Slack, Discord, Teams often do - fetches and
+    // embeds the real animated file from it, rather than the frozen bitmap).
     btn.disabled = true;
     fetch(url)
       .then(function (resp) {
@@ -370,7 +374,10 @@ _PREVIEW_SCRIPT = """
       })
       .then(function (pngBlob) {
         if (!pngBlob) { throw new Error("could not encode PNG"); }
-        return navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+        return navigator.clipboard.write([new ClipboardItem({
+          "image/png": pngBlob,
+          "text/plain": new Blob([url], { type: "text/plain" }),
+        })]);
       })
       .then(function () { toast("image/gif copied to clipboard"); })
       .catch(function () { toast("couldn't copy the GIF - use the direct link instead"); })
@@ -470,8 +477,9 @@ def render_preview_html(vibe: str, rows: list[dict]) -> str:
 </style>
 <h1>gif-finder <span>— {html.escape(vibe)}</span></h1>
 <p>Type the keyword into your chat client's GIF picker.</p>
-<p class="hint">Clicking a GIF copies a still image to your clipboard for pasting
-   elsewhere — for the real animated GIF, send it through the keyword above.</p>
+<p class="hint">Clicking a GIF copies both a still image and its link to your clipboard —
+   paste it and the app you're in picks whichever it can use. The picker keyword
+   above is still the one guaranteed way to send the real animated GIF.</p>
 <div class="grid">
 {chr(10).join(cards)}
 </div>

@@ -253,12 +253,18 @@ API and both showing a toast on success or failure — never a silent no-op:
   keyword text (`navigator.clipboard.writeText`).
 - **Copy GIF** — clicking the GIF itself (replacing the earlier
   click-to-open-the-GIPHY-page link) fetches the direct GIF, decodes its
-  first frame, and copies it as a PNG (`navigator.clipboard.write`). No
-  browser clipboard format carries an *animated* GIF into another
-  application — `image/png` is the one raster format every paste target
-  (Teams, Slack, Word, …) understands, so a still frame is the closest a
-  paste outside the browser can get. A caption on the page says so; the
-  picker keyword is still the only way to send the real animated GIF.
+  first frame, and copies it as a PNG *plus* the GIF's own URL as plain text,
+  in one `ClipboardItem` (`navigator.clipboard.write`). No browser clipboard
+  format carries an *animated* GIF into another application — not even the
+  browser's own right-click "Copy image" gets one, since the OS clipboard
+  itself has no multi-frame image format ([Chromium](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/kSad7GEQFo0),
+  [Firefox bug #664717](https://bugzilla.mozilla.org/show_bug.cgi?id=664717)).
+  So this offers both representations a receiving app might read: `image/png`
+  for a target that only understands images, and the raw URL as text for a
+  target that unfurls pasted links (Slack, Discord and Teams often do) and can
+  fetch and embed the real animated file from it. A caption on the page says
+  so; the picker keyword is still the one *guaranteed* way to send the real
+  animated GIF.
 
 ## 10. Error handling
 
