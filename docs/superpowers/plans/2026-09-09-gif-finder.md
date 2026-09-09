@@ -84,8 +84,8 @@ Create `.claude-plugin/plugin.json`:
   "description": "Find GIFs by vibe and get the picker keyword that surfaces them in Teams, Slack, or any GIPHY-backed chat",
   "version": "0.1.0",
   "author": {
-    "name": "training1",
-    "email": "training1@essencesecurity.com"
+    "name": "so0osh",
+    "email": "so0osh@users.noreply.github.com"
   }
 }
 ```
@@ -99,8 +99,8 @@ Create `.claude-plugin/marketplace.json`. This is what makes `/plugin marketplac
   "name": "gif-finder-local",
   "description": "Local marketplace hosting the gif-finder plugin",
   "owner": {
-    "name": "training1",
-    "email": "training1@essencesecurity.com"
+    "name": "so0osh",
+    "email": "so0osh@users.noreply.github.com"
   },
   "plugins": [
     {
@@ -212,7 +212,7 @@ Powered by GIPHY.
 
 Create `LICENSE` with the standard MIT license text verbatim from
 https://choosealicense.com/licenses/mit/, with the copyright line reading
-`Copyright (c) 2026 training1`.
+`Copyright (c) 2026 so0osh`.
 
 - [ ] **Step 6: Commit**
 
@@ -1902,7 +1902,7 @@ Expected: `frontmatter ok, <n> char description`.
 In Claude Code:
 
 ```
-/plugin marketplace add C:\Users\training1\source\repos\gif-finder
+/plugin marketplace add C:\path\to\gif-finder
 /plugin install gif-finder
 ```
 
