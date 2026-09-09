@@ -56,13 +56,17 @@ paste the error.** Tell them:
 > 5. Copy the **beta key** it issues. Beta is all you need: ~100 calls/hour and
 >    1000/day, which is roughly 8 searches an hour.
 
-Then ask **where they want it stored**, and offer these three, in this order:
+Then ask **where they want it stored**. The script checks these three
+locations in exactly this order and the first one holding a key wins:
 
 | Where | Best for | Caveat |
 |---|---|---|
 | `GIPHY_API_KEY` env var | Anywhere; the portable option | On Windows: `setx GIPHY_API_KEY "the_key"`, then open a new shell |
-| `~/.gif-finder.env` | Set once, keeps working after `/plugin install` | One line: `GIPHY_API_KEY=the_key` |
 | `<repo>/.env` | Working from a clone of the repo | Gitignored, so it does **not** travel into an installed copy of the plugin |
+| `~/.gif-finder.env` | Set once, keeps working after `/plugin install` | One line: `GIPHY_API_KEY=the_key` |
+
+If a user has a key in more than one place and the wrong one seems to be in
+use, that order is why.
 
 If they are running an installed plugin rather than a clone, steer them to the
 env var or `~/.gif-finder.env` — a repo `.env` will not be found.
