@@ -141,8 +141,9 @@ python skills/gif-finder/gif_finder.py --queries "q1" "q2" "q3" \
       "preview_url": "https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy-preview.gif",
       "found_by": "eye roll office",
       "keyword": "excited happy dance",
+      "keyword_kind": "title",
       "rank": 3,
-      "verified": true
+      "rank_within": 25
     }
   ]
 }
@@ -163,13 +164,15 @@ titles arrive shaped like `"Excited Happy Dance GIF by Chris Cimino"`; the
    its trailing ID segment removed.
 3. Re-search `keyword` at the configured rating, `limit=25`. Find the GIF's
    `id`. `rank` is its 1-based position.
-4. If it is not in the top 25, fall back to using the discovery query as the
-   keyword and report that query's rank instead. This costs no extra call — the
-   discovery response is already in memory, so the rank is read from it
-   directly. Such a rank is therefore always ≤ 10 (the discovery limit).
-5. If still not found, emit `verified: false`. The skill labels such a result
-   **link-only** and does not claim a keyword works when it cannot show that it
-   does.
+4. If it is not in the top 25, report the discovery query as the keyword and
+   the rank already observed in that query's results, tagged
+   `keyword_kind: "query"` with `rank_within: 10`. This costs no extra call —
+   the discovery response is already in memory.
+5. `keyword_kind` is the honesty signal, not a boolean. `"title"` means the
+   GIF was re-found by its own distinctive title within the top 25 — the
+   strong claim. `"query"` means only the broad discovery query located it
+   within the top 10 — weaker, because a broad query's ranking is more
+   volatile. A `note` field appears when the call budget stopped verification.
 
 Rendered output reads: `type "awkward turtle" in the Teams GIF box — 3rd result`.
 
@@ -246,7 +249,7 @@ No silent failures. Every abnormal condition is reported.
 | `GIPHY_API_KEY` unset | exit 2, one-line setup instructions on stderr (API-type key, developers.giphy.com) |
 | HTTP 429 | exit 3, notes the ~100/hr beta limit and how many calls this run used |
 | Other HTTP 4xx/5xx | exit 4, status code plus a body snippet |
-| Call budget (12) exhausted | Remaining candidates emitted with `verified: false, reason: "call budget"` |
+| Call budget (12) exhausted | Remaining candidates fall back to keyword_kind "query" with a note |
 | Zero matches for all queries | exit 0 with `results: []`; the skill reports no matches and suggests broader phrasing |
 
 An empty result set is a legitimate answer and is never dressed up as an error.
@@ -269,7 +272,7 @@ no network — the HTTP layer (`_get_json`) is stubbed.
 - `clean_title("GIF")` → falls through to the slug path
 - Dedupe keeps the first occurrence and preserves `found_by`
 - Rank lookup returns a 1-based index on a hit and `None` on a miss
-- Call budget stops verification and marks the remainder `verified: false`
+- Call budget stops verification and marks the remainder `keyword_kind: "query"` with a note
 
 Run: `python skills/gif-finder/test_gif_finder.py`
 
