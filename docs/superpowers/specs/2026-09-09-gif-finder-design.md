@@ -216,6 +216,14 @@ tenant runs Strict would produce keywords for GIFs the picker will never show.
 overrides it too, and `--count` in turn overrides the config. Precedence, most
 to least specific: flag, config, mode default.
 
+### Attribution
+
+All three modes end with a `Powered by GIPHY` line — plain text in `table` and
+`terse`, a footer in the `preview` page. GIPHY's terms require visible
+attribution for user-facing apps; a private CLI is arguably outside that, but
+the line costs nothing and removes the question. Do not make it conditional or
+suppressible.
+
 ### Where `preview` writes its file
 
 To the session scratchpad directory when the host provides one, otherwise to
