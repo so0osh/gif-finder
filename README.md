@@ -19,7 +19,7 @@ decommissioned the API on 2026-06-30.
 
 ## Install
 
-    /plugin marketplace add C:\path\to\gif-finder
+    /plugin marketplace add so0osh/gif-finder
     /plugin install gif-finder
 
 ## Get an API key
