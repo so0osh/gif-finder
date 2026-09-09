@@ -1825,6 +1825,7 @@ session scratchpad rather than the system temp directory.
 | 2 | No API key | Should not happen if Step 1 ran. If it does, the key was removed or the storage location is not being read — go back to Step 1's walkthrough and check which of the three locations they used |
 | 3 | Rate limited | Beta keys allow ~100 calls/hour. Say how many calls the run used and suggest waiting |
 | 4 | HTTP or network failure | Show the message. Do not retry more than once |
+| 5 | Preview file could not be written | Only reachable in `preview` mode. The message names the path and the OS error — usually a bad `--out`. Retry without `--out` to fall back to the temp directory |
 
 Never present an error as an empty result set, and never present an empty result
 set as an error.
@@ -1945,7 +1946,7 @@ mismatch — check `~/.gif-finder.json` against the tenant's actual policy.
 python skills/gif-finder/test_gif_finder.py
 ```
 
-Expected: `OK (46 checks)`.
+Expected: `OK (49 checks)`.
 
 - [ ] **Step 6: Commit**
 
@@ -1958,7 +1959,7 @@ git commit -m "Add gif-finder skill prompt"
 
 ## Done when
 
-- `python skills/gif-finder/test_gif_finder.py` reports `OK (46 checks)`
+- `python skills/gif-finder/test_gif_finder.py` reports `OK (49 checks)`
 - `/gif-finder <a vibe>` returns a table with keywords and ranks
 - A reported keyword actually surfaces its GIF in the Teams picker at about the reported rank
 - `--output preview` opens a page where the GIFs render
