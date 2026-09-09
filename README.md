@@ -32,6 +32,7 @@ decommissioned the API on 2026-06-30.
 Store it in whichever of these suits you. They are checked in this order:
 
     GIPHY_API_KEY=...        # environment variable — portable, works anywhere
+    setx GIPHY_API_KEY "the_key"   # Windows equivalent; open a new shell after
     <repo>/.env              # local development from a clone of this repo
     ~/.gif-finder.env        # portable file, survives plugin install
 
@@ -52,7 +53,7 @@ override the stored values for a single search.
 ### Output modes
 
 - `table` (default) — 5 rows: what it shows, picker keyword and rank, direct link
-- `terse` — 3 lines, `keyword — link`
+- `terse` — 3 lines, `keyword — #rank — link`
 - `preview` — the table, plus a local HTML page opened in your browser that
   actually renders the GIFs
 

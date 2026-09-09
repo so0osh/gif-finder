@@ -29,6 +29,8 @@ CONFIG_PATH = Path.home() / ".gif-finder.json"
 DEFAULTS = {"rating": "g", "output": "table"}
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_COUNT = 10
+HTTP_TIMEOUT = 10
+ATTRIBUTION = "Powered by GIPHY"
 
 # GIPHY titles arrive as "Excited Happy Dance GIF by Chris Cimino". Nobody
 # types the "GIF by <user>" part into a picker.
@@ -140,9 +142,6 @@ def resolve_count(flag: int | None, config: dict, output: str) -> int:
     return max(1, min(MAX_COUNT, chosen))
 
 
-HTTP_TIMEOUT = 10
-
-
 class GiphyError(Exception):
     """A GIPHY call failed. `code` is the process exit code to use."""
 
@@ -160,7 +159,7 @@ def get_json(params: dict) -> dict:
     url = f"{API_ROOT}?{urllib.parse.urlencode(params)}"
     try:
         with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as response:
-            return json.loads(response.read().decode("utf-8"))
+            payload = json.loads(response.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
             raise GiphyError(
@@ -174,6 +173,9 @@ def get_json(params: dict) -> dict:
         raise GiphyError(f"Could not reach GIPHY: {exc.reason}", 4) from exc
     except json.JSONDecodeError as exc:
         raise GiphyError(f"GIPHY returned a non-JSON body: {exc}", 4) from exc
+    if not isinstance(payload, dict):
+        raise GiphyError("GIPHY returned a JSON body that is not an object", 4)
+    return payload
 
 
 def search(query: str, rating: str, limit: int, key: str) -> list:
@@ -293,9 +295,6 @@ def verify(
     return rows
 
 
-ATTRIBUTION = "Powered by GIPHY"
-
-
 def safe_url(url: str | None, fallback: str = "#") -> str:
     """Only http(s) belongs in an href or src.
 
@@ -315,7 +314,7 @@ def render_preview_html(vibe: str, rows: list[dict]) -> str:
     """
     cards = []
     for row in rows:
-        pool = "top 25" if row["keyword_kind"] == "title" else "top 10"
+        pool = f"top {row['rank_within']}"
         cards.append(
             f"""  <figure>
     <a href="{html.escape(safe_url(row['page_url']), quote=True)}" target="_blank" rel="noreferrer">
@@ -437,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     budget = Budget()
     try:
         candidates = discover(args.queries, rating, key, budget)
-        rows = verify(candidates, rating, key, budget, count)
+        rows = verify(candidates, rating, key, budget, min(count + 2, len(candidates)))
     except GiphyError as exc:
         print(f"gif-finder: {exc} (calls used: {budget.used})", file=sys.stderr)
         return exc.code

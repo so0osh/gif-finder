@@ -655,12 +655,70 @@ def test_main_exits_5_when_the_preview_file_cannot_be_written():
     assert "could not write the preview file" in err.getvalue()
 
 
+@check
+def test_get_json_rejects_a_non_object_json_body():
+    import io
+    original = gf.urllib.request.urlopen
+    class FakeResponse(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    gf.urllib.request.urlopen = lambda url, timeout=None: FakeResponse(b'[1, 2, 3]')
+    try:
+        try:
+            gf.get_json({"api_key": "K", "q": "x"})
+            raise AssertionError("expected GiphyError")
+        except gf.GiphyError as exc:
+            assert exc.code == 4
+            assert "not an object" in str(exc)
+    finally:
+        gf.urllib.request.urlopen = original
+
+
+@check
+def test_main_over_delivers_rows_for_prompt_side_selection():
+    import io
+    import os
+    import contextlib
+    def gif(i):
+        return {"id": f"g{i}", "title": f"Thing {i} Number GIF",
+                "slug": f"thing-{i}-number-g{i}", "url": f"https://giphy.com/gifs/g{i}",
+                "images": {"original": {"url": f"https://media.giphy.com/{i}.gif"}}}
+    restore, _ = stub_api([{"data": [gif(1), gif(2), gif(3), gif(4)]}] + [{"data": []}] * 6)
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "TESTKEY"
+    original_config = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = gf.main(["--queries", "thing", "--count", "1"])
+    finally:
+        restore()
+        gf.CONFIG_PATH = original_config
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 0
+    payload = json.loads(buf.getvalue())
+    assert payload["count"] == 1          # what the prompt should render
+    assert len(payload["results"]) == 3   # min(1 + 2, 4) — a pool to choose from
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]
     if wanted and not to_run:
         sys.exit(f"no such check: {', '.join(wanted)}")
+    failed = []
     for fn in to_run:
-        fn()
-        print(f"  ok  {fn.__name__}")
+        try:
+            fn()
+        except AssertionError as exc:
+            failed.append((fn.__name__, exc))
+            print(f"  FAIL  {fn.__name__}: {exc}")
+        else:
+            print(f"  ok  {fn.__name__}")
+    if failed:
+        sys.exit(f"{len(failed)} of {len(to_run)} checks FAILED")
     print(f"OK ({len(to_run)} checks)")

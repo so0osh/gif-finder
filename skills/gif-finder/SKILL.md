@@ -86,7 +86,7 @@ Check whether `~/.gif-finder.json` exists. If it does, skip to Step 3.
 If it does not, ask the user these two questions together, then write the file:
 
 1. **Content rating** — "What's your Teams tenant's Giphy content rating? Strict
-   (`g`), Moderate (`pg-13`, the Teams default), or No restriction (`r`)?"
+   (`g`), `pg`, Moderate (`pg-13`, the Teams default), or No restriction (`r`)?"
    Explain briefly that results outside the tenant's rating will not appear in
    their picker, which is why it matters.
 2. **Output mode** — "Default output: `table` (5 results with keyword, rank and
@@ -130,15 +130,17 @@ python <skill dir>/gif_finder.py --queries "q1" "q2" "q3" --vibe "<user's words>
 
 Pass `--rating`, `--output` or `--count` only when the user asked for them on
 this search; otherwise the script reads the stored config. For `--output
-preview`, pass `--out <scratchpad>/gif-finder.html` so the page lands in the
-session scratchpad rather than the system temp directory.
+preview`, do not pass `--out` — the script names the file itself, placing it
+in the system temp directory with the search slug plus a timestamp so
+successive searches do not overwrite each other. Only pass `--out` if the
+user explicitly asks for a particular location.
 
 ### Exit codes
 
 | Code | Meaning | What to tell the user |
 |---|---|---|
 | 0 | Success. `results` may be `[]` | If empty: no matches, suggest broader or more literal phrasing, and offer to retry with different queries |
-| 2 | No API key | Should not happen if Step 1 ran. If it does, the key was removed or the storage location is not being read — go back to Step 1's walkthrough and check which of the three locations they used |
+| 2 | No API key, or a malformed command | Two different causes share this code. If stderr begins with `usage:`, the command itself was malformed (a bad flag, a non-integer `--count`) — fix the command and retry, the key is fine. Otherwise no key resolved: go back to Step 1's walkthrough and check which of the three locations they used |
 | 3 | Rate limited | Beta keys allow ~100 calls/hour. Say how many calls the run used and suggest waiting |
 | 4 | HTTP or network failure | Show the message. Do not retry more than once |
 | 5 | Preview file could not be written | Only reachable in `preview` mode. The message names the path and the OS error — usually a bad `--out`. Retry without `--out` to fall back to the temp directory |
@@ -153,6 +155,11 @@ as fitness for the user's vibe. Choose from what came back, reordering when a
 lower-ranked result is the better fit. Drop anything that does not match the
 register the user asked for — returning four good results beats five with a dud.
 
+The script deliberately returns up to two more results than the requested
+count so there is something to choose between. Render exactly `count` of
+them — the `count` field in the JSON is the number to render, not the number
+of rows returned.
+
 ## Step 6: Render
 
 Read `output` from the script's JSON, not from your own memory of the config.
@@ -166,11 +173,21 @@ Read `output` from the script's JSON, not from your own memory of the config.
 
 A `note` field means something constrained the result. Surface it.
 
+Field guidance for the table and rendering below:
+
+- The first column comes from `title` only — GIPHY's own words, lightly
+  tidied. If a `title` is uninformative, say so plainly rather than inventing
+  what the GIF depicts; you have not seen it.
+- The link is `direct_url` (the raw GIF, what pastes into a chat); `page_url`
+  is the GIPHY page, only for a "view on GIPHY" style link.
+- Report the rank as `rank` out of `rank_within`, reading both from the JSON
+  rather than assuming 25 or 10.
+
 ### `table`
 
 | What it shows | Type this in the picker | Link |
 |---|---|---|
-| Cat knocking a mug off a desk | `cat knocks mug` — #2 result | [link](...) |
+| Cat knocks mug | `cat knocks mug` — #2 result | [link](...) |
 
 Then, on its own line: `Powered by GIPHY`
 

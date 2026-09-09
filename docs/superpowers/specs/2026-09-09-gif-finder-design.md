@@ -132,6 +132,9 @@ python skills/gif-finder/gif_finder.py --queries "q1" "q2" "q3" \
   "calls_used": 9,
   "rating": "g",
   "output": "table",
+  "count": 5,
+  "queries": ["eye roll office", "unimpressed stare"],
+  "preview_file": null,
   "results": [
     {
       "id": "l0MYt5jPR6QX5pnqM",
@@ -150,7 +153,8 @@ python skills/gif-finder/gif_finder.py --queries "q1" "q2" "q3" \
 ```
 
 `output` is echoed back so the prompt learns the configured mode without
-parsing the config file itself.
+parsing the config file itself. `results` may contain up to `count + 2` rows
+so the prompt has a pool to choose from; `count` is the number to render.
 
 ## 7. Verification algorithm
 
@@ -209,7 +213,7 @@ tenant runs Strict would produce keywords for GIFs the picker will never show.
 | Mode | Behavior |
 |---|---|
 | `table` (default) | Markdown table, 5 rows: what it shows · picker keyword + rank · direct link |
-| `terse` | 3 lines, `keyword — link` |
+| `terse` | 3 lines, `keyword — #rank — link` |
 | `preview` | The `table` output, plus a local HTML file opened in the browser, rendering all results with keyword and rank captioned under each |
 
 ### Result count per mode
@@ -248,7 +252,7 @@ No silent failures. Every abnormal condition is reported.
 |---|---|
 | `GIPHY_API_KEY` unset | exit 2, one-line setup instructions on stderr (API-type key, developers.giphy.com) |
 | HTTP 429 | exit 3, notes the ~100/hr beta limit and how many calls this run used |
-| Other HTTP 4xx/5xx | exit 4, status code plus a body snippet |
+| Other HTTP 4xx/5xx | exit 4, status code plus a body snippet. The same code also covers network failures and a non-JSON or non-object response body |
 | Preview file cannot be written | exit 5, names the path and the OS error |
 | Call budget (12) exhausted | Remaining candidates fall back to keyword_kind "query" with a note |
 | Zero matches for all queries | exit 0 with `results: []`; the skill reports no matches and suggests broader phrasing |
@@ -267,7 +271,7 @@ reported.
 ## 11. Testing
 
 One file, `skills/gif-finder/test_gif_finder.py`, plain `assert`, no framework,
-no network — the HTTP layer (`_get_json`) is stubbed.
+no network — the HTTP layer (`get_json`) is stubbed.
 
 - `clean_title("Excited Happy Dance GIF by Chris Cimino")` → `"excited happy dance"`
 - `clean_title("GIF")` → falls through to the slug path

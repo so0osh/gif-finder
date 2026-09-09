@@ -22,6 +22,7 @@ Every task's requirements implicitly include these. Values are copied verbatim f
 - **Call budget:** `MAX_CALLS = 12` per invocation. `DISCOVERY_LIMIT = 10`, `VERIFY_LIMIT = 25`. At most 4 discovery queries. `calls_used` is always reported.
 - **Rating** default `g`. Valid: `g`, `pg`, `pg-13`, `r`.
 - **Result count precedence**, most to least specific: `--count` flag → `count` in config → mode default. Mode defaults: `table` 5, `preview` 5, `terse` 3.
+- **`results` may carry up to `count + 2` rows** so the prompt has a pool to choose from; `count` is the number to render.
 - **`Powered by GIPHY`** appears in every output mode, unconditionally. No flag suppresses it. It is rendered by the prompt for `table`/`terse` and by the script inside the `preview` HTML. It is **not** a field in the script's JSON.
 - **Config:** `~/.gif-finder.json`, holding `rating`, `output`, `count`. Missing or corrupt config never blocks a search.
 - **No silent failures.** Exit `2` no key, `3` HTTP 429, `4` any other HTTP or network failure, `5` could not write the preview file, `0` with `results: []` for a genuine zero-match search.
