@@ -1,0 +1,9 @@
+{
+  "name": "gif-finder",
+  "description": "Find GIFs by vibe and get the picker keyword that surfaces them in Teams, Slack, or any GIPHY-backed chat",
+  "version": "0.1.0",
+  "author": {
+    "name": "training1",
+    "email": "training1@essencesecurity.com"
+  }
+}
