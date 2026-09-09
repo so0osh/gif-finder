@@ -110,6 +110,108 @@ def test_merge_candidates_skips_entries_without_id():
     assert [c["gif"]["id"] for c in merged] == ["a"]
 
 
+@check
+def test_key_from_env_file_reads_the_key():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / ".env"
+        p.write_text("# comment\nOTHER=1\nGIPHY_API_KEY=abc123\n", encoding="utf-8")
+        assert gf.key_from_env_file(p) == "abc123"
+
+
+@check
+def test_key_from_env_file_strips_quotes_and_space():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / ".env"
+        p.write_text('GIPHY_API_KEY = "abc123" \n', encoding="utf-8")
+        assert gf.key_from_env_file(p) == "abc123"
+
+
+@check
+def test_key_from_env_file_missing_file_and_missing_key():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        assert gf.key_from_env_file(Path(d) / "nope.env") is None
+        p = Path(d) / ".env"
+        p.write_text("OTHER=1\n", encoding="utf-8")
+        assert gf.key_from_env_file(p) is None
+
+
+@check
+def test_api_key_prefers_environment():
+    import os
+    old = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "from-env"
+    try:
+        assert gf.api_key() == "from-env"
+    finally:
+        if old is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old
+
+
+@check
+def test_load_config_returns_defaults_when_absent():
+    original = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    try:
+        cfg = gf.load_config()
+        assert cfg["rating"] == "g"
+        assert cfg["output"] == "table"
+    finally:
+        gf.CONFIG_PATH = original
+
+
+@check
+def test_load_config_merges_stored_values():
+    import tempfile
+    original = gf.CONFIG_PATH
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "cfg.json"
+        p.write_text('{"rating": "pg-13", "count": 3}', encoding="utf-8")
+        gf.CONFIG_PATH = p
+        try:
+            cfg = gf.load_config()
+            assert cfg["rating"] == "pg-13"
+            assert cfg["count"] == 3
+            assert cfg["output"] == "table"  # untouched default
+        finally:
+            gf.CONFIG_PATH = original
+
+
+@check
+def test_load_config_survives_corrupt_json():
+    import tempfile
+    original = gf.CONFIG_PATH
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "cfg.json"
+        p.write_text("{not json", encoding="utf-8")
+        gf.CONFIG_PATH = p
+        try:
+            assert gf.load_config()["rating"] == "g"
+        finally:
+            gf.CONFIG_PATH = original
+
+
+@check
+def test_resolve_count_precedence():
+    # flag beats config beats mode default
+    assert gf.resolve_count(7, {"count": 3}, "table") == 7
+    assert gf.resolve_count(None, {"count": 3}, "table") == 3
+    assert gf.resolve_count(None, {}, "table") == 5
+    assert gf.resolve_count(None, {}, "terse") == 3
+    assert gf.resolve_count(None, {}, "preview") == 5
+
+
+@check
+def test_resolve_count_clamps_to_sane_range():
+    assert gf.resolve_count(0, {}, "table") == 1
+    assert gf.resolve_count(-4, {}, "table") == 1
+    assert gf.resolve_count(999, {}, "table") == 10
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]
