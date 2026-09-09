@@ -305,23 +305,122 @@ def safe_url(url: str | None, fallback: str = "#") -> str:
     return url if (url or "").lower().startswith(("http://", "https://")) else fallback
 
 
+# Plain triple-quoted string, not an f-string: JS is far too brace-dense to
+# hand-double, so it is substituted into render_preview_html's f-string as
+# one opaque value instead. Every string literal below uses double quotes
+# so none of them can prematurely end this Python string.
+_PREVIEW_SCRIPT = """
+(function () {
+  function toast(message) {
+    var el = document.getElementById("gf-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "gf-toast";
+      el.className = "toast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+    }
+    el.textContent = message;
+    el.classList.remove("show");
+    void el.offsetWidth; // restart the transition even if a toast is already showing
+    el.classList.add("show");
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(function () { el.classList.remove("show"); }, 2200);
+  }
+
+  function copyKeyword(text) {
+    var failMsg = "couldn't copy - select the text and copy it manually";
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      toast(failMsg);
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
+      function () { toast("keywords copied to clipboard"); },
+      function () { toast(failMsg); }
+    );
+  }
+
+  function copyGif(url, btn) {
+    if (!url) {
+      toast("no GIF link available for this result");
+      return;
+    }
+    if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") {
+      toast("this browser can't copy images - use the direct link instead");
+      return;
+    }
+    // There is no clipboard format that carries an animated GIF into another
+    // application, so this copies a still PNG frame instead: fetch the GIF,
+    // decode its first frame, redraw it to a canvas, and copy that as a PNG
+    // — the one image format every app's paste handler understands.
+    btn.disabled = true;
+    fetch(url)
+      .then(function (resp) {
+        if (!resp.ok) { throw new Error("fetch failed: " + resp.status); }
+        return resp.blob();
+      })
+      .then(function (blob) { return createImageBitmap(blob); })
+      .then(function (bitmap) {
+        var canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        return new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
+      })
+      .then(function (pngBlob) {
+        if (!pngBlob) { throw new Error("could not encode PNG"); }
+        return navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      })
+      .then(function () { toast("image/gif copied to clipboard"); })
+      .catch(function () { toast("couldn't copy the GIF - use the direct link instead"); })
+      .then(function () { btn.disabled = false; });
+  }
+
+  document.addEventListener("click", function (event) {
+    var copyBtn = event.target.closest(".copy-btn");
+    if (copyBtn) { copyKeyword(copyBtn.dataset.copyText); return; }
+    var gifBtn = event.target.closest(".gif-btn");
+    if (gifBtn) { copyGif(gifBtn.dataset.gifUrl, gifBtn); }
+  });
+})();
+"""
+
+
 def render_preview_html(vibe: str, rows: list[dict]) -> str:
     """A standalone page rendering each GIF with its picker keyword.
 
     Written to a local file rather than published as an Artifact: the Artifact
     CSP blocks external images, so GIPHY-hosted URLs would render as broken
     boxes there. Titles and keywords come from GIPHY, so they are escaped.
+
+    Each card offers two clipboard actions: a copy button on the keyword
+    (navigator.clipboard.writeText) and, replacing the old click-to-open-GIPHY
+    link, clicking the GIF itself copies a still image (navigator.clipboard.
+    write) — no browser clipboard format carries an animated GIF into another
+    application, so a still frame is the closest a paste into Teams/Slack can
+    get. The picker keyword above it is still the only way to send the real
+    animated GIF, which is why the hint paragraph says so.
     """
     cards = []
     for row in rows:
         pool = f"top {row['rank_within']}"
+        gif_url = html.escape(safe_url(row["direct_url"], ""), quote=True)
+        keyword = html.escape(row["keyword"], quote=True)
+        title = html.escape(row["title"], quote=True)
         cards.append(
             f"""  <figure>
-    <a href="{html.escape(safe_url(row['page_url']), quote=True)}" target="_blank" rel="noreferrer">
-      <img src="{html.escape(safe_url(row['preview_url'], ''), quote=True)}" alt="{html.escape(row['title'])}" loading="lazy">
-    </a>
+    <button type="button" class="gif-btn" data-gif-url="{gif_url}" aria-label="Copy GIF to clipboard: {title}">
+      <img src="{html.escape(safe_url(row['preview_url'], ''), quote=True)}" alt="{title}" loading="lazy">
+    </button>
     <figcaption>
-      <code>{html.escape(row['keyword'])}</code>
+      <button type="button" class="copy-btn" data-copy-text="{keyword}" aria-label="Copy keyword: {title}">
+        <code>{keyword}</code>
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+          <rect x="2.5" y="2.5" width="8" height="8" rx="1.5"/>
+        </svg>
+      </button>
       <span>#{row['rank']} of {pool}</span>
       <a href="{html.escape(safe_url(row['direct_url']), quote=True)}">direct link</a>
     </figcaption>
@@ -335,20 +434,49 @@ def render_preview_html(vibe: str, rows: list[dict]) -> str:
   body {{ font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }}
   h1 {{ font-size: 1.1rem; font-weight: 600; }}
   h1 span {{ font-weight: 400; opacity: .7; }}
+  .hint {{ opacity: .65; font-size: .85em; }}
   .grid {{ display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }}
   figure {{ margin: 0; }}
-  img {{ width: 100%; border-radius: .5rem; background: #8883; }}
-  figcaption {{ display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-top: .5rem; }}
-  code {{ background: #8882; padding: .1rem .4rem; border-radius: .25rem; }}
+  img {{ width: 100%; border-radius: .5rem; background: #8883; display: block; }}
+  .gif-btn {{ all: unset; display: block; width: 100%; position: relative; cursor: pointer; }}
+  .gif-btn:focus-visible {{ outline: 2px solid currentColor; outline-offset: 2px; border-radius: .5rem; }}
+  .gif-btn:disabled {{ cursor: wait; opacity: .6; }}
+  .gif-btn::after {{
+    content: "Click to copy"; position: absolute; inset: auto 0 0 0;
+    padding: .3rem .5rem; font-size: .75em; text-align: center;
+    background: #000000b3; color: #fff; border-radius: 0 0 .5rem .5rem;
+    opacity: 0; transition: opacity .15s;
+  }}
+  .gif-btn:hover::after, .gif-btn:focus-visible::after {{ opacity: 1; }}
+  figcaption {{ display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }}
+  .copy-btn {{ all: unset; display: inline-flex; align-items: center; cursor: pointer; }}
+  .copy-btn code {{ background: #8882; padding: .1rem .4rem; border-radius: .25rem 0 0 .25rem; }}
+  .copy-btn svg {{
+    width: .9em; height: .9em; padding: .15rem .3rem; background: #8882;
+    border-radius: 0 .25rem .25rem 0; opacity: .75;
+    stroke: currentColor; stroke-width: 1.3; fill: none;
+  }}
+  .copy-btn:hover code, .copy-btn:hover svg,
+  .copy-btn:focus-visible code, .copy-btn:focus-visible svg {{ background: #8884; }}
   figcaption span {{ opacity: .7; font-size: .85em; }}
   footer {{ margin-top: 2.5rem; opacity: .6; font-size: .85em; }}
+  .toast {{
+    position: fixed; left: 50%; bottom: 1.5rem; transform: translate(-50%, .5rem);
+    background: #222; color: #fff; padding: .6rem 1.1rem; border-radius: .5rem;
+    font-size: .9em; text-align: center; max-width: 90vw;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }}
+  .toast.show {{ opacity: 1; transform: translate(-50%, 0); }}
 </style>
 <h1>gif-finder <span>— {html.escape(vibe)}</span></h1>
 <p>Type the keyword into your chat client's GIF picker.</p>
+<p class="hint">Clicking a GIF copies a still image to your clipboard for pasting
+   elsewhere — for the real animated GIF, send it through the keyword above.</p>
 <div class="grid">
 {chr(10).join(cards)}
 </div>
 <footer>{ATTRIBUTION}</footer>
+<script>{_PREVIEW_SCRIPT}</script>
 """
 
 

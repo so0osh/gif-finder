@@ -244,6 +244,22 @@ would render as broken boxes; a local file has no such restriction and needs no
 base64 embedding. If sharing is ever wanted, the upgrade path is to download the
 `preview_url` rendition per result and base64-embed it.
 
+### Clipboard actions in the preview page
+
+Each card has two click-to-copy actions, both backed by the Async Clipboard
+API and both showing a toast on success or failure — never a silent no-op:
+
+- **Copy keyword** — a button on the keyword `<code>` writes the plain
+  keyword text (`navigator.clipboard.writeText`).
+- **Copy GIF** — clicking the GIF itself (replacing the earlier
+  click-to-open-the-GIPHY-page link) fetches the direct GIF, decodes its
+  first frame, and copies it as a PNG (`navigator.clipboard.write`). No
+  browser clipboard format carries an *animated* GIF into another
+  application — `image/png` is the one raster format every paste target
+  (Teams, Slack, Word, …) understands, so a still frame is the closest a
+  paste outside the browser can get. A caption on the page says so; the
+  picker keyword is still the only way to send the real animated GIF.
+
 ## 10. Error handling
 
 No silent failures. Every abnormal condition is reported.

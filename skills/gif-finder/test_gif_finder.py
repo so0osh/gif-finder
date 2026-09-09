@@ -438,6 +438,44 @@ def test_render_preview_html_escapes_hostile_text():
 
 
 @check
+def test_render_preview_html_wires_up_copy_and_gif_copy_controls():
+    rows = [{
+        "id": "a1", "title": "Awkward Turtle GIF", "page_url": "https://giphy.com/x",
+        "direct_url": "https://media.giphy.com/o.gif",
+        "preview_url": "https://media.giphy.com/p.gif",
+        "keyword": "awkward turtle", "keyword_kind": "title",
+        "rank": 2, "rank_within": 25, "found_by": "awkward",
+    }]
+    html = gf.render_preview_html("awkward apology", rows)
+    # a copy button on the keyword, carrying the raw text for the JS to read
+    assert 'class="copy-btn"' in html
+    assert 'data-copy-text="awkward turtle"' in html
+    # clicking the GIF copies it — no more anchor opening the GIPHY page
+    assert 'class="gif-btn"' in html
+    assert 'data-gif-url="https://media.giphy.com/o.gif"' in html
+    assert '<a href="https://giphy.com/x" target="_blank"' not in html
+    # the exact toast wording requested, and the clipboard APIs that produce it
+    assert "keywords copied to clipboard" in html
+    assert "image/gif copied to clipboard" in html
+    assert "navigator.clipboard" in html
+    assert "createImageBitmap" in html
+
+
+@check
+def test_render_preview_html_neutralizes_a_hostile_direct_url_in_the_gif_button():
+    rows = [{
+        "id": "a1", "title": "T", "page_url": "https://giphy.com/x",
+        "direct_url": 'javascript:alert(1)" onmouseover="alert(2)',
+        "preview_url": "p", "keyword": "k", "keyword_kind": "title",
+        "rank": 1, "rank_within": 25, "found_by": "q",
+    }]
+    html = gf.render_preview_html("vibe", rows)
+    assert "javascript:" not in html
+    assert "onmouseover" not in html
+    assert 'data-gif-url=""' in html
+
+
+@check
 def test_preview_path_uses_out_when_given():
     p = gf.preview_path("some vibe", "C:/tmp/mine.html")
     assert str(p).endswith("mine.html")
