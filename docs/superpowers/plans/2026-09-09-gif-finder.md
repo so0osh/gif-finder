@@ -24,7 +24,7 @@ Every task's requirements implicitly include these. Values are copied verbatim f
 - **Result count precedence**, most to least specific: `--count` flag → `count` in config → mode default. Mode defaults: `table` 5, `preview` 5, `terse` 3.
 - **`Powered by GIPHY`** appears in every output mode, unconditionally. No flag suppresses it. It is rendered by the prompt for `table`/`terse` and by the script inside the `preview` HTML. It is **not** a field in the script's JSON.
 - **Config:** `~/.gif-finder.json`, holding `rating`, `output`, `count`. Missing or corrupt config never blocks a search.
-- **No silent failures.** Exit `2` no key, `3` HTTP 429, `4` any other HTTP or network failure, `0` with `results: []` for a genuine zero-match search.
+- **No silent failures.** Exit `2` no key, `3` HTTP 429, `4` any other HTTP or network failure, `5` could not write the preview file, `0` with `results: []` for a genuine zero-match search.
 - **Preview writes a local HTML file**, never a published Artifact (Artifact CSP blocks external images). Path comes from `--out`, defaulting to `tempfile.gettempdir()`. Never into the working project.
 - **Tests** are plain `assert` in one file, no framework, no network. Run: `python skills/gif-finder/test_gif_finder.py`, or one check: `python skills/gif-finder/test_gif_finder.py test_name`.
 

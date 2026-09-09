@@ -249,6 +249,7 @@ No silent failures. Every abnormal condition is reported.
 | `GIPHY_API_KEY` unset | exit 2, one-line setup instructions on stderr (API-type key, developers.giphy.com) |
 | HTTP 429 | exit 3, notes the ~100/hr beta limit and how many calls this run used |
 | Other HTTP 4xx/5xx | exit 4, status code plus a body snippet |
+| Preview file cannot be written | exit 5, names the path and the OS error |
 | Call budget (12) exhausted | Remaining candidates fall back to keyword_kind "query" with a note |
 | Zero matches for all queries | exit 0 with `results: []`; the skill reports no matches and suggests broader phrasing |
 

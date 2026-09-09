@@ -594,6 +594,67 @@ def test_main_maps_giphy_error_to_its_exit_code():
     assert "rate limited" in err.getvalue()
 
 
+@check
+def test_safe_url_allows_only_http_and_https():
+    assert gf.safe_url("https://media.giphy.com/a.gif") == "https://media.giphy.com/a.gif"
+    assert gf.safe_url("http://giphy.com/x") == "http://giphy.com/x"
+    assert gf.safe_url("javascript:alert(1)") == "#"
+    assert gf.safe_url("data:text/html,<script>") == "#"
+    assert gf.safe_url("") == "#"
+    assert gf.safe_url(None) == "#"
+    assert gf.safe_url("javascript:alert(1)", "") == ""
+
+
+@check
+def test_render_preview_html_neutralizes_hostile_urls():
+    rows = [{
+        "id": "a1", "title": "T", "page_url": "javascript:alert(1)",
+        "direct_url": "javascript:alert(2)", "preview_url": "javascript:alert(3)",
+        "keyword": "k", "keyword_kind": "title", "rank": 1, "rank_within": 25,
+        "found_by": "q",
+    }]
+    html_out = gf.render_preview_html("vibe", rows)
+    assert "javascript:" not in html_out
+    assert 'href="#"' in html_out
+
+
+@check
+def test_main_exits_5_when_the_preview_file_cannot_be_written():
+    import io
+    import os
+    import contextlib
+    import tempfile
+    restore, _ = stub_api([
+        {"data": [{"id": "a", "title": "Awkward Turtle GIF",
+                   "slug": "awkward-turtle-a", "url": "https://giphy.com/gifs/a",
+                   "images": {"original": {"url": "https://media.giphy.com/o.gif"}}}]},
+        {"data": [{"id": "a"}]},
+    ])
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "TESTKEY"
+    original_config = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    err = io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            blocker = Path(d) / "blocker"
+            blocker.write_text("i am a file, not a directory", encoding="utf-8")
+            # parent of --out is a FILE, so mkdir/write must raise OSError
+            bad_out = str(blocker / "preview.html")
+            with contextlib.redirect_stderr(err):
+                code = gf.main(["--queries", "awkward", "--count", "1",
+                                "--output", "preview", "--out", bad_out])
+    finally:
+        restore()
+        gf.CONFIG_PATH = original_config
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 5
+    assert "could not write the preview file" in err.getvalue()
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]

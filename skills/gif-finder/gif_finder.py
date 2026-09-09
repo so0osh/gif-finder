@@ -296,6 +296,16 @@ def verify(
 ATTRIBUTION = "Powered by GIPHY"
 
 
+def safe_url(url: str | None, fallback: str = "#") -> str:
+    """Only http(s) belongs in an href or src.
+
+    GIPHY responses are uploader-influenced, so a javascript: or data: value
+    must never become clickable in the preview page. html.escape does not
+    allow-list schemes, so this does.
+    """
+    return url if (url or "").lower().startswith(("http://", "https://")) else fallback
+
+
 def render_preview_html(vibe: str, rows: list[dict]) -> str:
     """A standalone page rendering each GIF with its picker keyword.
 
@@ -308,13 +318,13 @@ def render_preview_html(vibe: str, rows: list[dict]) -> str:
         pool = "top 25" if row["keyword_kind"] == "title" else "top 10"
         cards.append(
             f"""  <figure>
-    <a href="{html.escape(row['page_url'], quote=True)}" target="_blank" rel="noreferrer">
-      <img src="{html.escape(row['preview_url'], quote=True)}" alt="{html.escape(row['title'])}" loading="lazy">
+    <a href="{html.escape(safe_url(row['page_url']), quote=True)}" target="_blank" rel="noreferrer">
+      <img src="{html.escape(safe_url(row['preview_url'], ''), quote=True)}" alt="{html.escape(row['title'])}" loading="lazy">
     </a>
     <figcaption>
       <code>{html.escape(row['keyword'])}</code>
       <span>#{row['rank']} of {pool}</span>
-      <a href="{html.escape(row['direct_url'], quote=True)}">direct link</a>
+      <a href="{html.escape(safe_url(row['direct_url']), quote=True)}">direct link</a>
     </figcaption>
   </figure>"""
         )
@@ -435,11 +445,16 @@ def main(argv: list[str] | None = None) -> int:
     preview_file = None
     if output == "preview" and rows:
         path = preview_path(args.vibe or " ".join(args.queries), args.out)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            render_preview_html(args.vibe or " ".join(args.queries), rows),
-            encoding="utf-8",
-        )
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                render_preview_html(args.vibe or " ".join(args.queries), rows),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            print(f"gif-finder: could not write the preview file {path}: {exc}",
+                  file=sys.stderr)
+            return 5
         preview_file = str(path)
 
     json.dump(
