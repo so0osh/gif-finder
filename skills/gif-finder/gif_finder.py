@@ -5,10 +5,14 @@ Stdlib only. See docs/superpowers/specs/2026-09-09-gif-finder-design.md.
 """
 from __future__ import annotations
 
+import argparse
+import html
 import json
 import os
 import re
 import sys
+import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -287,3 +291,173 @@ def verify(
             break
         rows.append(verify_one(candidate, rating, key, budget))
     return rows
+
+
+ATTRIBUTION = "Powered by GIPHY"
+
+
+def render_preview_html(vibe: str, rows: list[dict]) -> str:
+    """A standalone page rendering each GIF with its picker keyword.
+
+    Written to a local file rather than published as an Artifact: the Artifact
+    CSP blocks external images, so GIPHY-hosted URLs would render as broken
+    boxes there. Titles and keywords come from GIPHY, so they are escaped.
+    """
+    cards = []
+    for row in rows:
+        pool = "top 25" if row["keyword_kind"] == "title" else "top 10"
+        cards.append(
+            f"""  <figure>
+    <a href="{html.escape(row['page_url'], quote=True)}" target="_blank" rel="noreferrer">
+      <img src="{html.escape(row['preview_url'], quote=True)}" alt="{html.escape(row['title'])}" loading="lazy">
+    </a>
+    <figcaption>
+      <code>{html.escape(row['keyword'])}</code>
+      <span>#{row['rank']} of {pool}</span>
+      <a href="{html.escape(row['direct_url'], quote=True)}">direct link</a>
+    </figcaption>
+  </figure>"""
+        )
+    return f"""<!doctype html>
+<meta charset="utf-8">
+<title>gif-finder — {html.escape(vibe)}</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }}
+  h1 {{ font-size: 1.1rem; font-weight: 600; }}
+  h1 span {{ font-weight: 400; opacity: .7; }}
+  .grid {{ display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }}
+  figure {{ margin: 0; }}
+  img {{ width: 100%; border-radius: .5rem; background: #8883; }}
+  figcaption {{ display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-top: .5rem; }}
+  code {{ background: #8882; padding: .1rem .4rem; border-radius: .25rem; }}
+  figcaption span {{ opacity: .7; font-size: .85em; }}
+  footer {{ margin-top: 2.5rem; opacity: .6; font-size: .85em; }}
+</style>
+<h1>gif-finder <span>— {html.escape(vibe)}</span></h1>
+<p>Type the keyword into your chat client's GIF picker.</p>
+<div class="grid">
+{chr(10).join(cards)}
+</div>
+<footer>{ATTRIBUTION}</footer>
+"""
+
+
+def preview_path(vibe: str, out: str | None) -> Path:
+    """Where the preview HTML goes. Never inside the working project."""
+    if out:
+        return Path(out)
+    slug = re.sub(r"[^a-z0-9]+", "-", vibe.lower()).strip("-")[:40] or "gifs"
+    return Path(tempfile.gettempdir()) / f"gif-finder-{slug}-{int(time.time())}.html"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="gif_finder.py",
+        description="Search GIPHY and report picker-verifiable keywords.",
+    )
+    parser.add_argument("--queries", nargs="+",
+                        help="search queries, best first (max 4 are used)")
+    parser.add_argument("--check-key", action="store_true",
+                        help="report whether a key resolves, without printing it")
+    parser.add_argument("--vibe", default="",
+                        help="the original request, used to title the preview page")
+    parser.add_argument("--service", default="giphy",
+                        help="giphy or none; anything else warns and uses GIPHY")
+    parser.add_argument("--rating", choices=list(RATINGS))
+    parser.add_argument("--output", choices=sorted(MODE_COUNTS))
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--out", help="path for the preview HTML file")
+    return parser
+
+
+NO_KEY_MESSAGE = (
+    "gif-finder: no GIPHY API key found.\n"
+    "  1. Go to https://developers.giphy.com and create an app.\n"
+    "  2. Choose API, not SDK - the two key types are serviced separately and\n"
+    "     an SDK key will not authenticate these calls.\n"
+    "  3. Copy the beta key it issues (~100 calls/hour, no payment).\n"
+    "  4. Store it in any one of these, checked in this order:\n"
+    "       GIPHY_API_KEY env var   - portable, works anywhere\n"
+    "       <repo>/.env             - local dev only, gitignored, does NOT\n"
+    "                                 survive plugin install\n"
+    "       ~/.gif-finder.env       - portable file, survives plugin install\n"
+    "     Each file wants one line: GIPHY_API_KEY=your_key_here"
+)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.check_key:
+        if api_key():
+            print("ok")
+            return 0
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+
+    if not args.queries:
+        parser.error("--queries is required (or use --check-key)")
+
+    if args.service.lower() not in ("giphy", "none"):
+        print(
+            f"gif-finder: '{args.service}' is not queryable. Google decommissioned "
+            "the Tenor API on 2026-06-30, and GIPHY is the only searchable index. "
+            "Using GIPHY.",
+            file=sys.stderr,
+        )
+
+    key = api_key()
+    if not key:
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+
+    config = load_config()
+    rating = args.rating or config.get("rating", DEFAULTS["rating"])
+    output = args.output or config.get("output", DEFAULTS["output"])
+    if rating not in RATINGS:
+        print(f"gif-finder: unknown rating '{rating}', using g", file=sys.stderr)
+        rating = "g"
+    if output not in MODE_COUNTS:
+        print(f"gif-finder: unknown output '{output}', using table", file=sys.stderr)
+        output = "table"
+    count = resolve_count(args.count, config, output)
+
+    budget = Budget()
+    try:
+        candidates = discover(args.queries, rating, key, budget)
+        rows = verify(candidates, rating, key, budget, count)
+    except GiphyError as exc:
+        print(f"gif-finder: {exc} (calls used: {budget.used})", file=sys.stderr)
+        return exc.code
+
+    preview_file = None
+    if output == "preview" and rows:
+        path = preview_path(args.vibe or " ".join(args.queries), args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            render_preview_html(args.vibe or " ".join(args.queries), rows),
+            encoding="utf-8",
+        )
+        preview_file = str(path)
+
+    json.dump(
+        {
+            "calls_used": budget.used,
+            "rating": rating,
+            "output": output,
+            "count": count,
+            "queries": args.queries[:MAX_QUERIES],
+            "preview_file": preview_file,
+            "results": rows,
+        },
+        sys.stdout,
+        indent=2,
+    )
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

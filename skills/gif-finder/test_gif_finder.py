@@ -4,6 +4,7 @@
 Run all:  python skills/gif-finder/test_gif_finder.py
 Run one:  python skills/gif-finder/test_gif_finder.py test_clean_title_strips_gif_by
 """
+import json
 import sys
 from pathlib import Path
 
@@ -404,6 +405,193 @@ def test_verify_stops_at_the_requested_count():
         restore()
     assert len(rows) == 2
     assert len(calls) == 2
+
+
+@check
+def test_render_preview_html_embeds_urls_and_attribution():
+    rows = [{
+        "id": "a1", "title": "Awkward Turtle GIF", "page_url": "https://giphy.com/x",
+        "direct_url": "https://media.giphy.com/o.gif",
+        "preview_url": "https://media.giphy.com/p.gif",
+        "keyword": "awkward turtle", "keyword_kind": "title",
+        "rank": 2, "rank_within": 25, "found_by": "awkward",
+    }]
+    html = gf.render_preview_html("awkward apology", rows)
+    assert "https://media.giphy.com/p.gif" in html
+    assert "awkward turtle" in html
+    assert "Powered by GIPHY" in html
+    assert "awkward apology" in html
+    assert html.lstrip().startswith("<!doctype html>")
+
+
+@check
+def test_render_preview_html_escapes_hostile_text():
+    rows = [{
+        "id": "a1", "title": "<script>alert(1)</script>", "page_url": "u",
+        "direct_url": "d", "preview_url": "p", "keyword": "k & k",
+        "keyword_kind": "title", "rank": 1, "rank_within": 25, "found_by": "q",
+    }]
+    html = gf.render_preview_html("vibe", rows)
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "k &amp; k" in html
+
+
+@check
+def test_preview_path_uses_out_when_given():
+    p = gf.preview_path("some vibe", "C:/tmp/mine.html")
+    assert str(p).endswith("mine.html")
+
+
+@check
+def test_preview_path_slugifies_into_tempdir():
+    import tempfile
+    p = gf.preview_path("Passive-Aggressive Energy!!", None)
+    assert str(p).startswith(tempfile.gettempdir())
+    assert "passive-aggressive-energy" in p.name
+    assert p.suffix == ".html"
+
+
+@check
+def test_main_emits_the_json_contract():
+    import io
+    import contextlib
+    restore, _ = stub_api([
+        {"data": [{"id": "a", "title": "Awkward Turtle GIF",
+                   "slug": "awkward-turtle-a", "url": "https://giphy.com/gifs/a",
+                   "images": {"original": {"url": "o.gif"}}}]},
+        {"data": [{"id": "a"}]},
+    ])
+    original_config = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    import os
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "TESTKEY"
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = gf.main(["--queries", "awkward", "--count", "1"])
+    finally:
+        restore()
+        gf.CONFIG_PATH = original_config
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 0
+    payload = json.loads(buf.getvalue())
+    assert payload["rating"] == "g"
+    assert payload["output"] == "table"
+    assert payload["count"] == 1
+    assert payload["calls_used"] == 2
+    assert payload["queries"] == ["awkward"]
+    assert payload["preview_file"] is None
+    assert payload["results"][0]["keyword"] == "awkward turtle"
+    assert payload["results"][0]["keyword_kind"] == "title"
+
+
+@check
+def test_main_exits_2_without_a_key():
+    import os
+    import io
+    import contextlib
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = ""
+    original_root = gf.REPO_ROOT
+    original_home_env = gf.key_from_env_file
+    gf.REPO_ROOT = Path("no-such-repo-root")
+    gf.key_from_env_file = lambda path: None
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            code = gf.main(["--queries", "anything"])
+    finally:
+        gf.REPO_ROOT = original_root
+        gf.key_from_env_file = original_home_env
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 2
+    assert "GIPHY_API_KEY" in err.getvalue()
+    assert "developers.giphy.com" in err.getvalue()
+
+
+@check
+def test_check_key_reports_presence_without_printing_the_key():
+    import io
+    import os
+    import contextlib
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "SUPERSECRETVALUE"
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            code = gf.main(["--check-key"])
+    finally:
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 0
+    assert out.getvalue().strip() == "ok"
+    assert "SUPERSECRETVALUE" not in out.getvalue()  # never echo the key
+
+
+@check
+def test_main_warns_about_unsupported_service_but_continues():
+    import io
+    import os
+    import contextlib
+    restore, _ = stub_api([{"data": []}])
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "TESTKEY"
+    original_config = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    err, out = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code = gf.main(["--queries", "q", "--service", "tenor"])
+    finally:
+        restore()
+        gf.CONFIG_PATH = original_config
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 0
+    assert "Tenor" in err.getvalue()
+    assert json.loads(out.getvalue())["results"] == []
+
+
+@check
+def test_main_maps_giphy_error_to_its_exit_code():
+    import io
+    import os
+    import contextlib
+
+    def boom(params):
+        raise gf.GiphyError("rate limited", 3)
+
+    original = gf.get_json
+    gf.get_json = boom
+    old_key = os.environ.get("GIPHY_API_KEY")
+    os.environ["GIPHY_API_KEY"] = "TESTKEY"
+    original_config = gf.CONFIG_PATH
+    gf.CONFIG_PATH = Path("does-not-exist-anywhere.json")
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            code = gf.main(["--queries", "q"])
+    finally:
+        gf.get_json = original
+        gf.CONFIG_PATH = original_config
+        if old_key is None:
+            del os.environ["GIPHY_API_KEY"]
+        else:
+            os.environ["GIPHY_API_KEY"] = old_key
+    assert code == 3
+    assert "rate limited" in err.getvalue()
 
 
 if __name__ == "__main__":
