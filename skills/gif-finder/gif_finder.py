@@ -47,3 +47,28 @@ def keyword_for(gif: dict) -> str:
     if len(title.split()) >= 2:
         return title
     return slug_words(gif.get("slug")) or title
+
+
+def rank_of(gif_id: str, results: list) -> int | None:
+    """1-based position of `gif_id` in `results`, or None if absent."""
+    for position, gif in enumerate(results, start=1):
+        if gif.get("id") == gif_id:
+            return position
+    return None
+
+
+def merge_candidates(per_query: list[tuple[str, list]]) -> list[dict]:
+    """Flatten (query, results) pairs into unique candidates.
+
+    The first query to surface a GIF owns it; `found_by` and `found_rank`
+    record that sighting, which later serves as a zero-cost fallback keyword.
+    Ordering is by found_rank so the budget is spent on strong hits first.
+    """
+    seen: dict[str, dict] = {}
+    for query, results in per_query:
+        for position, gif in enumerate(results, start=1):
+            gif_id = gif.get("id")
+            if not gif_id or gif_id in seen:
+                continue
+            seen[gif_id] = {"gif": gif, "found_by": query, "found_rank": position}
+    return sorted(seen.values(), key=lambda c: c["found_rank"])

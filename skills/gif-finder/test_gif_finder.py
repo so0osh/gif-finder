@@ -68,6 +68,48 @@ def test_keyword_for_survives_missing_fields():
     assert gf.keyword_for({}) == ""
 
 
+@check
+def test_rank_of_is_one_based():
+    results = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert gf.rank_of("a", results) == 1
+    assert gf.rank_of("c", results) == 3
+
+
+@check
+def test_rank_of_returns_none_on_miss():
+    assert gf.rank_of("zzz", [{"id": "a"}]) is None
+    assert gf.rank_of("a", []) is None
+
+
+@check
+def test_merge_candidates_dedupes_keeping_first_sighting():
+    per_query = [
+        ("eye roll", [{"id": "a"}, {"id": "b"}]),
+        ("unimpressed", [{"id": "b"}, {"id": "c"}]),
+    ]
+    merged = gf.merge_candidates(per_query)
+    assert [c["gif"]["id"] for c in merged] == ["a", "b", "c"]
+    by_id = {c["gif"]["id"]: c for c in merged}
+    assert by_id["b"]["found_by"] == "eye roll"
+    assert by_id["b"]["found_rank"] == 2
+
+
+@check
+def test_merge_candidates_sorts_by_found_rank():
+    per_query = [
+        ("first", [{"id": "x"}, {"id": "y"}, {"id": "z"}]),
+        ("second", [{"id": "w"}]),
+    ]
+    merged = gf.merge_candidates(per_query)
+    assert [c["gif"]["id"] for c in merged] == ["x", "w", "y", "z"]
+
+
+@check
+def test_merge_candidates_skips_entries_without_id():
+    merged = gf.merge_candidates([("q", [{"title": "no id"}, {"id": "a"}])])
+    assert [c["gif"]["id"] for c in merged] == ["a"]
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]
