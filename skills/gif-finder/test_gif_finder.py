@@ -292,6 +292,120 @@ def test_base_row_synthesizes_a_direct_url_when_renditions_are_missing():
     assert row["preview_url"] == row["direct_url"]
 
 
+@check
+def test_budget_spends_down_and_counts():
+    b = gf.Budget(2)
+    assert b.spend() is True
+    assert b.spend() is True
+    assert b.spend() is False
+    assert b.used == 2
+    assert b.remaining == 0
+
+
+@check
+def test_discover_searches_each_query_and_merges():
+    restore, calls = stub_api([
+        {"data": [{"id": "a"}, {"id": "b"}]},
+        {"data": [{"id": "b"}, {"id": "c"}]},
+    ])
+    b = gf.Budget(12)
+    try:
+        candidates = gf.discover(["one", "two"], "g", "KEY", b)
+    finally:
+        restore()
+    assert [c["gif"]["id"] for c in candidates] == ["a", "b", "c"]
+    assert b.used == 2
+    assert [c["q"] for c in calls] == ["one", "two"]
+    assert calls[0]["limit"] == gf.DISCOVERY_LIMIT
+
+
+@check
+def test_discover_caps_at_max_queries():
+    restore, calls = stub_api([{"data": []}] * 6)
+    try:
+        gf.discover(["1", "2", "3", "4", "5", "6"], "g", "KEY", gf.Budget(12))
+    finally:
+        restore()
+    assert len(calls) == gf.MAX_QUERIES
+
+
+@check
+def test_discover_stops_when_budget_runs_out():
+    restore, calls = stub_api([{"data": []}] * 4)
+    try:
+        gf.discover(["1", "2", "3", "4"], "g", "KEY", gf.Budget(2))
+    finally:
+        restore()
+    assert len(calls) == 2
+
+
+@check
+def test_verify_one_confirms_by_title_and_reports_rank():
+    gif = {"id": "t1", "title": "Awkward Turtle GIF", "slug": "awkward-turtle-t1"}
+    candidate = {"gif": gif, "found_by": "awkward", "found_rank": 4}
+    # the GIF sits 2nd when you search its own cleaned title
+    restore, calls = stub_api([{"data": [{"id": "other"}, {"id": "t1"}]}])
+    b = gf.Budget(12)
+    try:
+        row = gf.verify_one(candidate, "g", "KEY", b)
+    finally:
+        restore()
+    assert row["keyword"] == "awkward turtle"
+    assert row["keyword_kind"] == "title"
+    assert row["rank"] == 2
+    assert row["rank_within"] == gf.VERIFY_LIMIT
+    assert "note" not in row
+    assert calls[0]["limit"] == gf.VERIFY_LIMIT
+    assert b.used == 1
+
+
+@check
+def test_verify_one_falls_back_to_the_discovery_query():
+    gif = {"id": "t1", "title": "Awkward Turtle GIF", "slug": "awkward-turtle-t1"}
+    candidate = {"gif": gif, "found_by": "awkward moment", "found_rank": 4}
+    restore, _ = stub_api([{"data": [{"id": "nope"}]}])  # title search misses
+    try:
+        row = gf.verify_one(candidate, "g", "KEY", gf.Budget(12))
+    finally:
+        restore()
+    assert row["keyword"] == "awkward moment"
+    assert row["keyword_kind"] == "query"
+    assert row["rank"] == 4
+    assert row["rank_within"] == gf.DISCOVERY_LIMIT
+
+
+@check
+def test_verify_one_notes_an_exhausted_budget_without_spending():
+    gif = {"id": "t1", "title": "Awkward Turtle GIF", "slug": "awkward-turtle-t1"}
+    candidate = {"gif": gif, "found_by": "awkward", "found_rank": 1}
+    restore, calls = stub_api([{"data": [{"id": "t1"}]}])
+    b = gf.Budget(0)
+    try:
+        row = gf.verify_one(candidate, "g", "KEY", b)
+    finally:
+        restore()
+    assert calls == []          # no call attempted
+    assert row["keyword_kind"] == "query"
+    assert row["rank"] == 1
+    assert "call budget" in row["note"]
+
+
+@check
+def test_verify_stops_at_the_requested_count():
+    candidates = [
+        {"gif": {"id": f"g{i}", "title": f"Thing {i} GIF", "slug": f"thing-{i}-g{i}"},
+         "found_by": "q", "found_rank": i}
+        for i in range(1, 6)
+    ]
+    restore, calls = stub_api([{"data": []}] * 5)
+    try:
+        rows = gf.verify(candidates, "g", "KEY", gf.Budget(12), want=2)
+    finally:
+        restore()
+    assert len(rows) == 2
+    assert len(calls) == 2
+
+
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     to_run = [f for f in CHECKS if not wanted or f.__name__ in wanted]

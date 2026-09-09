@@ -207,3 +207,83 @@ def base_row(gif: dict, candidate: dict) -> dict:
         or direct,
         "found_by": candidate["found_by"],
     }
+
+
+class Budget:
+    """Hard cap on GIPHY calls for a single invocation."""
+
+    def __init__(self, total: int = MAX_CALLS):
+        self.remaining = max(0, total)
+        self.used = 0
+
+    def spend(self) -> bool:
+        """Claim one call. False means the budget is gone; do not call out."""
+        if self.remaining <= 0:
+            return False
+        self.remaining -= 1
+        self.used += 1
+        return True
+
+
+def discover(queries: list[str], rating: str, key: str, budget: Budget) -> list[dict]:
+    """Run up to MAX_QUERIES searches and merge them into unique candidates."""
+    per_query = []
+    for query in queries[:MAX_QUERIES]:
+        if not budget.spend():
+            break
+        per_query.append((query, search(query, rating, DISCOVERY_LIMIT, key)))
+    return merge_candidates(per_query)
+
+
+def verify_one(candidate: dict, rating: str, key: str, budget: Budget) -> dict:
+    """Confirm a candidate is findable by keyword and report its rank.
+
+    Preferred: re-search the GIF's own cleaned title, which is distinctive
+    enough to be a near-unique picker query, and report its rank out of
+    VERIFY_LIMIT. Failing that, report the discovery query and the rank we
+    already observed there — that costs no extra call, but it is a weaker
+    claim because a broad query's ranking is more volatile, so keyword_kind
+    records which of the two the caller is looking at.
+    """
+    gif = candidate["gif"]
+    row = base_row(gif, candidate)
+    keyword = keyword_for(gif)
+    note = None
+
+    if keyword:
+        if budget.spend():
+            rank = rank_of(gif.get("id", ""), search(keyword, rating, VERIFY_LIMIT, key))
+            if rank:
+                return {
+                    **row,
+                    "keyword": keyword,
+                    "keyword_kind": "title",
+                    "rank": rank,
+                    "rank_within": VERIFY_LIMIT,
+                }
+        else:
+            note = "call budget exhausted; title not verified"
+
+    row.update(
+        {
+            "keyword": candidate["found_by"],
+            "keyword_kind": "query",
+            "rank": candidate["found_rank"],
+            "rank_within": DISCOVERY_LIMIT,
+        }
+    )
+    if note:
+        row["note"] = note
+    return row
+
+
+def verify(
+    candidates: list[dict], rating: str, key: str, budget: Budget, want: int
+) -> list[dict]:
+    """Verify candidates in discovery-rank order until `want` rows exist."""
+    rows = []
+    for candidate in candidates:
+        if len(rows) >= want:
+            break
+        rows.append(verify_one(candidate, rating, key, budget))
+    return rows
