@@ -253,17 +253,28 @@ API and both showing a toast on success or failure — never a silent no-op:
   keyword text (`navigator.clipboard.writeText`).
 - **Copy GIF** — clicking the GIF itself (replacing the earlier
   click-to-open-the-GIPHY-page link) fetches the direct GIF, decodes its
-  first frame, and copies it as a PNG *plus* the GIF's own URL as plain text,
-  in one `ClipboardItem` (`navigator.clipboard.write`). No browser clipboard
-  format carries an *animated* GIF into another application — not even the
-  browser's own right-click "Copy image" gets one, since the OS clipboard
-  itself has no multi-frame image format ([Chromium](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/kSad7GEQFo0),
+  first frame, and writes three representations in one `ClipboardItem`
+  (`navigator.clipboard.write`): a still `image/png` frame, an `<img
+  src="...">` fragment as `text/html`, and the bare URL as `text/plain`.
+
+  No clipboard format carries *animated GIF bytes* into another application —
+  not even the browser's own right-click "Copy image" gets one, since the OS
+  clipboard has no multi-frame image format ([Chromium](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/kSad7GEQFo0),
   [Firefox bug #664717](https://bugzilla.mozilla.org/show_bug.cgi?id=664717)).
-  So this offers both representations a receiving app might read: `image/png`
-  for a target that only understands images, and the raw URL as text for a
-  target that unfurls pasted links (Slack, Discord and Teams often do) and can
-  fetch and embed the real animated file from it. A caption on the page says
-  so; the picker keyword is still the one *guaranteed* way to send the real
+  This was not left as a documentation claim: inspecting the actual Windows
+  clipboard content that Chrome's native "Copy image" produces (`Get-
+  Clipboard`/`System.Windows.Forms.Clipboard` in PowerShell, listing every
+  format present) showed exactly a static PNG, a static DIB, and an `HTML
+  Format` entry containing `<img src="<the original url>">` — no animated
+  data anywhere. Pasting into an app that renders that HTML re-fetches the
+  image live from the URL, which is what actually plays; the clipboard itself
+  never held motion. `text/html` is one of the same three MIME types page
+  JavaScript is allowed to write via the Async Clipboard API (alongside
+  `text/plain` and `image/png`), so this reproduces the mechanism natively,
+  not a workaround for something browsers restrict. `image/png` and
+  `text/plain` remain as fallbacks for a target that only reads one of those.
+  A caption on the page says a couple of apps will still only take the still
+  frame; the picker keyword remains the one *guaranteed* way to send the real
   animated GIF.
 
 ## 10. Error handling

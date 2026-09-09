@@ -341,6 +341,10 @@ _PREVIEW_SCRIPT = """
     );
   }
 
+  function escapeAttr(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   function copyGif(url, btn) {
     if (!url) {
       toast("no GIF link available for this result");
@@ -350,14 +354,17 @@ _PREVIEW_SCRIPT = """
       toast("this browser can't copy images - use the direct link instead");
       return;
     }
-    // There is no clipboard format that carries an animated GIF into another
-    // application - not even the browser's own right-click "Copy image" gets
-    // one, since the OS clipboard has no multi-frame image format. This
-    // copies two representations instead, so the receiving app picks
-    // whichever it understands: a still PNG frame (every app's image paste
-    // handler reads this), and the GIF's own URL as plain text (an app that
-    // unfurls pasted links - Slack, Discord, Teams often do - fetches and
-    // embeds the real animated file from it, rather than the frozen bitmap).
+    // There is no clipboard format that carries animated GIF *bytes* into
+    // another application - not even the browser's own right-click "Copy
+    // image" gets one, since the OS clipboard has no multi-frame image
+    // format. What actually makes a native-copied GIF paste and play is an
+    // HTML fragment ("<img src=the-original-url>") that the destination
+    // re-fetches live - confirmed by inspecting the real clipboard content
+    // a native copy produces, not assumed. text/html is one of the same
+    // three safe formats page JS is allowed to write, so this reproduces
+    // it: an HTML <img> tag (rich targets embed and re-fetch it, so it
+    // plays), a still PNG frame (plain-image-only targets), and the bare
+    // URL as text (plain-text-only targets, e.g. Notepad).
     btn.disabled = true;
     fetch(url)
       .then(function (resp) {
@@ -374,8 +381,10 @@ _PREVIEW_SCRIPT = """
       })
       .then(function (pngBlob) {
         if (!pngBlob) { throw new Error("could not encode PNG"); }
+        var html = '<img src="' + escapeAttr(url) + '">';
         return navigator.clipboard.write([new ClipboardItem({
           "image/png": pngBlob,
+          "text/html": new Blob([html], { type: "text/html" }),
           "text/plain": new Blob([url], { type: "text/plain" }),
         })]);
       })
@@ -477,9 +486,11 @@ def render_preview_html(vibe: str, rows: list[dict]) -> str:
 </style>
 <h1>gif-finder <span>— {html.escape(vibe)}</span></h1>
 <p>Type the keyword into your chat client's GIF picker.</p>
-<p class="hint">Clicking a GIF copies both a still image and its link to your clipboard —
-   paste it and the app you're in picks whichever it can use. The picker keyword
-   above is still the one guaranteed way to send the real animated GIF.</p>
+<p class="hint">Clicking a GIF copies it the same way the browser's own right-click
+   "Copy image" does — most apps that accept a pasted image will fetch and
+   play the real animation from there. A couple only take a still frame. The
+   picker keyword above is still the one guaranteed way to send the real
+   animated GIF.</p>
 <div class="grid">
 {chr(10).join(cards)}
 </div>

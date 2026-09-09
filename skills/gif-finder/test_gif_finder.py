@@ -459,12 +459,18 @@ def test_render_preview_html_wires_up_copy_and_gif_copy_controls():
     assert "image/gif copied to clipboard" in html
     assert "navigator.clipboard" in html
     assert "createImageBitmap" in html
-    # copies the GIF's own URL as text alongside the PNG, so an app that
-    # unfurls pasted links (Slack/Discord/Teams) can embed the real animation
-    # instead of the frozen frame — the closest page JS gets to what the
-    # browser's own right-click "Copy image" does (it has no animated
-    # clipboard format either; see the code comment above copyGif)
+    # copies the GIF's own URL as an HTML <img> fragment and as plain text,
+    # alongside the PNG. text/html is what actually makes a rich paste target
+    # re-fetch and play the real animation — confirmed by inspecting what a
+    # native browser "Copy image" itself puts on the clipboard (an <img>
+    # fragment, not any animated bytes; see the code comment above copyGif).
+    assert '"text/html"' in html
     assert '"text/plain"' in html
+    # escapeAttr guards the fresh HTML the script builds at copy time (the
+    # <img src="..."> fragment) against a URL containing a quote or an
+    # angle bracket — a new attack surface this feature introduces, since
+    # everywhere else in this file escapes GIPHY data once, server-side
+    assert "escapeAttr" in html
 
 
 @check
